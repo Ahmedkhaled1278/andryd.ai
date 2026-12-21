@@ -1,0 +1,8 @@
+{
+  "name": "Android AI",
+  "description": "مساعد ذكاء اصطناعي أصلي لنظام أندرويد يدعم المحادثة المحلية، قائمة المهام، الملاحظات بقاعدة بيانات Room، مزودي OpenAI السحابيين مع البث المباشر SSE، وأدوات الجهاز الآمنة بطبقة موافقة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

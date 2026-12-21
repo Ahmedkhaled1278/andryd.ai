@@ -1,0 +1,261 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidStringList(items, maxSize) {
+      return items is list &&
+        items.size() <= maxSize &&
+        (items.size() == 0 || items[0] is string);
+    }
+
+    // ---- Validation Blueprints ----
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        data.preferredAddress is string && data.preferredAddress.size() <= 60 &&
+        data.responseStyle is string && data.responseStyle in ['balanced', 'concise', 'detailed', 'formal', 'casual'] &&
+        data.preferredLanguage is string && data.preferredLanguage in ['ar', 'en', 'auto'] &&
+        data.goals is string && data.goals.size() <= 1000 &&
+        data.bio is string && data.bio.size() <= 1000 &&
+        data.autoExtract is bool &&
+        data.includeDeviceContext is bool &&
+        data.includeNotesAndTasks is bool &&
+        data.includeAgentSummaries is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemoryFact(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.category is string && data.category in ['personal', 'preference', 'goal', 'project', 'agent_summary', 'rule'] &&
+        data.source is string && data.source in ['auto', 'manual', 'agent'] &&
+        data.importance is int && data.importance >= 1 && data.importance <= 5 &&
+        data.pinned is bool &&
+        isValidStringList(data.keywords, 12) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.summary is string && data.summary.size() <= 1000 &&
+        data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 2000 &&
+        isValidStringList(data.keywords, 15) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSessionMessage(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.role is string && data.role in ['USER', 'ASSISTANT', 'SYSTEM'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 12000 &&
+        (!('agentRole' in data) || (data.agentRole is string && data.agentRole.size() <= 120)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNoteRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPinnedContextItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.kind is string && data.kind in ['workspace_file', 'manual_snippet'] &&
+        data.content is string && data.content.size() >= 1 && data.content.size() <= 6000 &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAgentSummaryRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 500 &&
+        data.status is string && data.status in ['SUCCEEDED', 'FAILED', 'CANCELLED'] &&
+        data.summary is string && data.summary.size() <= 2000 &&
+        isValidStringList(data.toolsUsed, 20) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // ---- User-Scoped Collections ----
+
+    match /users/{userId} {
+      // Single profile doc ("main")
+      match /profile/{docId} {
+        allow get: if isOwner(userId) && docId == 'main';
+        allow list: if false;
+
+        allow create: if isOwner(userId) && docId == 'main' &&
+          incoming().keys().hasAll([
+            'userId', 'displayName', 'preferredAddress', 'responseStyle',
+            'preferredLanguage', 'goals', 'bio', 'autoExtract',
+            'includeDeviceContext', 'includeNotesAndTasks',
+            'includeAgentSummaries', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'displayName', 'preferredAddress', 'responseStyle',
+            'preferredLanguage', 'goals', 'bio', 'autoExtract',
+            'includeDeviceContext', 'includeNotesAndTasks',
+            'includeAgentSummaries', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidUserProfile(incoming(), userId);
+
+        allow update: if isOwner(userId) && docId == 'main' &&
+          isValidUserProfile(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'preferredAddress', 'responseStyle',
+            'preferredLanguage', 'goals', 'bio', 'autoExtract',
+            'includeDeviceContext', 'includeNotesAndTasks',
+            'includeAgentSummaries', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && docId == 'main';
+      }
+
+      // Long-term memories
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(memoryId) &&
+          incoming().keys().hasAll(['userId', 'text', 'category', 'source', 'importance', 'pinned', 'keywords', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'text', 'category', 'source', 'importance', 'pinned', 'keywords', 'createdAt', 'updatedAt']) &&
+          isValidMemoryFact(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(memoryId) &&
+          isValidMemoryFact(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'category', 'source', 'importance', 'pinned', 'keywords', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      // Archived chat sessions & messages
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(sessionId) &&
+          incoming().keys().hasAll(['userId', 'title', 'summary', 'messageCount', 'keywords', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'summary', 'messageCount', 'keywords', 'createdAt', 'updatedAt']) &&
+          isValidChatSession(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(sessionId) &&
+          isValidChatSession(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'messageCount', 'keywords', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+
+        match /messages/{messageId} {
+          allow get: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+          allow list: if isOwner(userId) && isValidId(sessionId);
+
+          allow create: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId) &&
+            incoming().keys().hasAll(['userId', 'role', 'content', 'createdAt']) &&
+            incoming().keys().hasOnly(['userId', 'role', 'content', 'agentRole', 'createdAt']) &&
+            isValidSessionMessage(incoming(), userId);
+
+          allow update: if false;
+          allow delete: if isOwner(userId) && isValidId(sessionId) && isValidId(messageId);
+        }
+      }
+
+      // Synced personal notes
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(noteId) &&
+          incoming().keys().hasAll(['userId', 'text', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'text', 'createdAt', 'updatedAt']) &&
+          isValidNoteRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(noteId) &&
+          isValidNoteRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      // Manually pinned workspace files / context snippets
+      match /pinned_context/{itemId} {
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(itemId) &&
+          incoming().keys().hasAll(['userId', 'title', 'kind', 'content', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'kind', 'content', 'active', 'createdAt', 'updatedAt']) &&
+          isValidPinnedContextItem(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(itemId) &&
+          isValidPinnedContextItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'kind', 'content', 'active', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Compact summaries of agent runs
+      match /agent_summaries/{runId} {
+        allow get: if isOwner(userId) && isValidId(runId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(runId) &&
+          incoming().keys().hasAll(['userId', 'goal', 'status', 'summary', 'toolsUsed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'goal', 'status', 'summary', 'toolsUsed', 'createdAt', 'updatedAt']) &&
+          isValidAgentSummaryRecord(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(runId) &&
+          isValidAgentSummaryRecord(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['goal', 'status', 'summary', 'toolsUsed', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(runId);
+      }
+    }
+  }
+}

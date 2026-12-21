@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Android AI</string>
+    <string name="brand_title">ANDROID AI</string>
+    <string name="action_memory">الذاكرة</string>
+    <string name="action_settings">الإعدادات</string>
+    <string name="action_clear">مسح</string>
+    <string name="welcome_title">مرحبًا بك في Android AI</string>
+    <string name="welcome_subtitle">مساعد ذكاء اصطناعي سحابي بـ Gemini مع وكيل متعدد الخطوات وتحكم كامل في الهاتف.</string>
+    <string name="input_placeholder">اكتب رسالتك…</string>
+    <string name="action_send">إرسال</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_close">إغلاق</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_clear_all">مسح الكل</string>
+    <string name="action_approve">أوافق</string>
+    <string name="action_deny">رفض</string>
+    <string name="thinking">جاري التفكير…</string>
+    <string name="clear_dialog_title">مسح المحادثة؟</string>
+    <string name="clear_dialog_body">سيتم حذف سجل المحادثة الحالية من التطبيق.</string>
+    <string name="approval_hint">يطلب المساعد تنفيذ عملية حساسة. راجع التفاصيل قبل الموافقة:</string>
+    <string name="settings_title">إعدادات الذكاء السحابي</string>
+    <string name="settings_intro">أدخل بيانات مزود يدعم واجهة OpenAI Chat Completions. استخدم HTTPS فقط.</string>
+    <string name="settings_enable_cloud">تفعيل السحابي</string>
+    <string name="settings_base_url">عنوان API الأساسي</string>
+    <string name="settings_model">اسم النموذج</string>
+    <string name="settings_api_key">مفتاح API</string>
+    <string name="settings_search_key">مفتاح Brave Search (اختياري)</string>
+    <string name="settings_search_note">عند إدخال مفتاح البحث يستطيع المساعد إرسال نص استعلام البحث فقط إلى api.search.brave.com وعرض الروابط كمصادر.</string>
+    <string name="settings_keystore_note">المفتاح يُحفظ باستخدام Android Keystore-backed EncryptedSharedPreferences.</string>
+    <string name="clear_finished_tasks">مسح المنتهية</string>
+</resources>

@@ -1,0 +1,158 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Persistent user persona, preferences, goals, and awareness toggles.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "preferredAddress": { "type": "string", "description": "How the assistant should address the user." },
+        "responseStyle": {
+          "type": "string",
+          "enum": ["balanced", "concise", "detailed", "formal", "casual"],
+          "description": "Preferred reply tone and length."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["ar", "en", "auto"],
+          "description": "Preferred assistant language."
+        },
+        "goals": { "type": "string", "description": "Ongoing personal or work goals." },
+        "bio": { "type": "string", "description": "Short personal context note." },
+        "autoExtract": { "type": "boolean", "description": "Enable automatic memory extraction from chat." },
+        "includeDeviceContext": { "type": "boolean", "description": "Inject live time, battery, and network context." },
+        "includeNotesAndTasks": { "type": "boolean", "description": "Inject recent notes and tasks into context." },
+        "includeAgentSummaries": { "type": "boolean", "description": "Inject recent agent run summaries into context." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "preferredAddress", "responseStyle", "preferredLanguage", "goals", "bio", "autoExtract", "includeDeviceContext", "includeNotesAndTasks", "includeAgentSummaries", "createdAt", "updatedAt"]
+    },
+    "MemoryFact": {
+      "title": "MemoryFact",
+      "description": "Long-term fact, preference, goal, rule, or agent summary remembered about the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "text": { "type": "string", "description": "Memory content." },
+        "category": {
+          "type": "string",
+          "enum": ["personal", "preference", "goal", "project", "agent_summary", "rule"],
+          "description": "Memory classification category."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["auto", "manual", "agent"],
+          "description": "Origin of the memory entry."
+        },
+        "importance": { "type": "integer", "description": "Priority score from 1 to 5." },
+        "pinned": { "type": "boolean", "description": "Always include in prompt context when true." },
+        "keywords": { "type": "array", "description": "Search tokens (max 12)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "text", "category", "source", "importance", "pinned", "keywords", "createdAt", "updatedAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Archived chat session metadata and summary.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Short session title." },
+        "summary": { "type": "string", "description": "Concise session summary." },
+        "messageCount": { "type": "integer", "description": "Number of archived messages." },
+        "keywords": { "type": "array", "description": "Search tokens (max 15)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "title", "summary", "messageCount", "keywords", "createdAt", "updatedAt"]
+    },
+    "SessionMessage": {
+      "title": "SessionMessage",
+      "description": "Message stored inside an archived chat session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "role": { "type": "string", "enum": ["USER", "ASSISTANT", "SYSTEM"], "description": "Speaker role." },
+        "content": { "type": "string", "description": "Message body." },
+        "agentRole": { "type": "string", "description": "Optional assistant/agent role label." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "role", "content", "createdAt"]
+    },
+    "NoteRecord": {
+      "title": "NoteRecord",
+      "description": "Synced personal note.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "text": { "type": "string", "description": "Note body." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "text", "createdAt", "updatedAt"]
+    },
+    "PinnedContextItem": {
+      "title": "PinnedContextItem",
+      "description": "Workspace file excerpt or manual snippet pinned into live awareness.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Display label or filename." },
+        "kind": { "type": "string", "enum": ["workspace_file", "manual_snippet"], "description": "Source kind." },
+        "content": { "type": "string", "description": "Pinned text excerpt." },
+        "active": { "type": "boolean", "description": "Whether currently injected into prompts." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "title", "kind", "content", "active", "createdAt", "updatedAt"]
+    },
+    "AgentSummaryRecord": {
+      "title": "AgentSummaryRecord",
+      "description": "Compact summary of a completed multi-step agent run.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "goal": { "type": "string", "description": "Original agent goal." },
+        "status": { "type": "string", "enum": ["SUCCEEDED", "FAILED", "CANCELLED"], "description": "Final run outcome." },
+        "summary": { "type": "string", "description": "Short Arabic summary of outcomes." },
+        "toolsUsed": { "type": "array", "description": "List of tool names invoked (max 20)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "goal", "status", "summary", "toolsUsed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Single profile document (docId = 'main') scoped strictly to the authenticated user."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "MemoryFact" },
+      "description": "User's long-term extracted and manual memories."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "ChatSession" },
+      "description": "Archived chat sessions for searchable history."
+    },
+    "/users/{userId}/sessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "SessionMessage" },
+      "description": "Messages belonging to an archived chat session."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "NoteRecord" },
+      "description": "Synced personal notes."
+    },
+    "/users/{userId}/pinned_context/{itemId}": {
+      "schema": { "$ref": "PinnedContextItem" },
+      "description": "Manually pinned workspace file excerpts and context snippets."
+    },
+    "/users/{userId}/agent_summaries/{runId}": {
+      "schema": { "$ref": "AgentSummaryRecord" },
+      "description": "Compact summaries of completed multi-step agent runs."
+    }
+  }
+}
