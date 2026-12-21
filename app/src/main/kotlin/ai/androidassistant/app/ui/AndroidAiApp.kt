@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
@@ -93,12 +94,14 @@ import ai.androidassistant.app.ui.components.ApprovalGateDialog
 import ai.androidassistant.app.ui.components.AwarenessInspectorSheet
 import ai.androidassistant.app.ui.components.ModernFloatingDock
 import ai.androidassistant.app.ui.components.ambientBackdrop
+import ai.androidassistant.app.ui.screens.AppBuilderScreen
 import ai.androidassistant.app.ui.screens.ChatScreen
 import ai.androidassistant.app.ui.screens.MemoryHubScreen
 import ai.androidassistant.app.ui.screens.PhoneScreen
 import ai.androidassistant.app.ui.screens.SettingsScreen
 import ai.androidassistant.app.ui.theme.LocalSpatialConfig
 import ai.androidassistant.app.viewmodel.AgentViewModel
+import ai.androidassistant.app.viewmodel.AppBuilderViewModel
 import ai.androidassistant.app.viewmodel.AssistantViewModel
 import ai.androidassistant.app.viewmodel.MemoryViewModel
 import ai.androidassistant.app.viewmodel.TaskStatus
@@ -111,6 +114,7 @@ fun AndroidAiApp(
     viewModel: AssistantViewModel,
     agentViewModel: AgentViewModel,
     memoryViewModel: MemoryViewModel,
+    appBuilderViewModel: AppBuilderViewModel,
     appearanceSettings: AppearanceSettings,
     userEmail: String? = null,
     userDisplayName: String? = null,
@@ -128,6 +132,7 @@ fun AndroidAiApp(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val agentState by agentViewModel.state.collectAsStateWithLifecycle()
     val memoryState by memoryViewModel.state.collectAsStateWithLifecycle()
+    val studioState by appBuilderViewModel.state.collectAsStateWithLifecycle()
     val masterVoiceState by MasterVoiceService.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val initialVoicePrefs = remember { MasterVoiceService.loadPrefs(context) }
@@ -281,6 +286,14 @@ fun AndroidAiApp(
         }
     }
 
+    LaunchedEffect(studioState.notice, studioState.error) {
+        val msg = studioState.error ?: studioState.notice
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            appBuilderViewModel.clearNotices()
+        }
+    }
+
     LaunchedEffect(memoryState.lastAutoSavedMemory) {
         val saved = memoryState.lastAutoSavedMemory ?: return@LaunchedEffect
         val res = snackbarHostState.showSnackbar(
@@ -425,6 +438,34 @@ fun AndroidAiApp(
                     )
 
                     NavigationDrawerItem(
+                        label = { Text("استوديو التطبيقات") },
+                        icon = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
+                        badge = {
+                            if (studioState.isGenerating) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiary)
+                                )
+                            } else if (studioState.projects.isNotEmpty()) {
+                                Text(
+                                    text = "${studioState.projects.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        selected = currentTab == AppTab.STUDIO,
+                        onClick = { navigateTo(AppTab.STUDIO) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = NavigationDrawerItemDefaults.colors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                        ),
+                        modifier = Modifier.testTag(AppTab.STUDIO.tag)
+                    )
+
+                    NavigationDrawerItem(
                         label = { Text("الذاكرة والوعي") },
                         icon = { Icon(Icons.Outlined.Psychology, contentDescription = null) },
                         badge = {
@@ -533,7 +574,8 @@ fun AndroidAiApp(
                     currentTab = currentTab,
                     onSelectTab = navigateTo,
                     agentRunning = agentState.isRunning,
-                    memoryCount = memoryState.memories.size
+                    memoryCount = memoryState.memories.size,
+                    studioGenerating = studioState.isGenerating
                 )
             }
         ) { padding ->
@@ -580,6 +622,36 @@ fun AndroidAiApp(
                             autoReadReplies = appearanceSettings.autoReadReplies,
                             onInspectAwareness = { showAwarenessSheet = true },
                             onTogglePrivateMode = { memoryViewModel.setPrivateMode(!memoryState.isPrivateMode) }
+                        )
+                        AppTab.STUDIO -> AppBuilderScreen(
+                            state = studioState,
+                            onPromptChanged = appBuilderViewModel::onPromptChanged,
+                            onModifyInputChanged = appBuilderViewModel::onModifyInputChanged,
+                            onSelectType = appBuilderViewModel::onSelectType,
+                            onSelectWorkspaceTab = appBuilderViewModel::onSelectWorkspaceTab,
+                            onSelectFile = appBuilderViewModel::onSelectFile,
+                            onStartEditingCode = appBuilderViewModel::startEditingCurrentFile,
+                            onCodeDraftChanged = appBuilderViewModel::onCodeDraftChanged,
+                            onCancelEditingCode = appBuilderViewModel::cancelEditingCode,
+                            onSaveCodeDraft = appBuilderViewModel::saveCodeDraft,
+                            onAddFile = appBuilderViewModel::addFileToProject,
+                            onDeleteFile = appBuilderViewModel::deleteFileFromProject,
+                            onImportProjectUri = { uri ->
+                                appBuilderViewModel.importProjectFromUri(context, uri)
+                            },
+                            onRestoreRevision = appBuilderViewModel::restoreRevision,
+                            onGenerateNew = appBuilderViewModel::generateNewApp,
+                            onApplyModification = appBuilderViewModel::applyModification,
+                            onCancelGeneration = appBuilderViewModel::cancelGeneration,
+                            onOpenProject = appBuilderViewModel::openProject,
+                            onCloseProject = appBuilderViewModel::closeProject,
+                            onDeleteProject = appBuilderViewModel::deleteProject,
+                            onReloadPreview = appBuilderViewModel::reloadPreview,
+                            onToggleFullscreen = appBuilderViewModel::toggleFullscreenPreview,
+                            onSaveZipToUri = { project, uri ->
+                                appBuilderViewModel.writeZipToUri(context, project, uri)
+                            },
+                            onReportError = appBuilderViewModel::reportError
                         )
                         AppTab.MEMORY -> MemoryHubScreen(
                             state = memoryState,
@@ -759,6 +831,7 @@ fun AndroidAiApp(
                         memoryViewModel.clearAllCloudData {
                             viewModel.clearAllStoredData(context) {
                                 agentViewModel.clearHistory()
+                                appBuilderViewModel.clearAllLocalProjects()
                             }
                         }
                     },
@@ -903,6 +976,7 @@ private fun GeminiTopBar(
             Text(
                 text = when (currentTab) {
                     AppTab.CHAT -> if (isAgentRunning) "${stringResource(R.string.brand_title)} • وكيل نشط" else stringResource(R.string.brand_title)
+                    AppTab.STUDIO -> "استوديو التطبيقات"
                     AppTab.MEMORY -> "الذاكرة والوعي"
                     AppTab.PHONE -> "الهاتف و«ماستر»"
                     AppTab.SETTINGS -> "الإعدادات"

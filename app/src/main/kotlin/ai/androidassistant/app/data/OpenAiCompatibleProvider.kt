@@ -5,10 +5,13 @@ import ai.androidassistant.core.ai.ModelRequest
 import ai.androidassistant.core.ai.ModelResponse
 import ai.androidassistant.core.ai.ModelToolCall
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -49,6 +52,32 @@ class OpenAiCompatibleProvider(
         })
     }
 
+    private suspend fun executeWithTransientRetry(request: Request): Pair<Int, String> {
+        var attempt = 0
+        while (true) {
+            client.newCall(request).awaitResponse().use { response ->
+                val code = response.code
+                val bodyText = if (response.isSuccessful) {
+                    RetryPolicy.readBodyBounded(response.body, RetryPolicy.MAX_JSON_RESPONSE_BYTES)
+                } else {
+                    ""
+                }
+                if (response.isSuccessful) return code to bodyText
+                if (attempt < 1 && RetryPolicy.isTransientHttpCode(code)) {
+                    val waitMs = RetryPolicy.parseRetryAfterMs(response.header("Retry-After"))
+                        ?: RetryPolicy.retryDelayWithJitterMs(attempt, baseMs = 600L, maxMs = 2_500L)
+                    attempt++
+                    delay(waitMs)
+                } else {
+                    if (code == 429) {
+                        throw IOException("تم تجاوز حد الطلبات مؤقتًا لدى المزود (HTTP 429). حاول بعد قليل.")
+                    }
+                    throw IOException("فشل الاتصال بالمزود (HTTP $code).")
+                }
+            }
+        }
+    }
+
     suspend fun testConnection(): String = withContext(Dispatchers.IO) {
         validateSettings(ignoreEnabledFlag = true)
         val url = settings.baseUrl.trimEnd('/') + "/models"
@@ -58,49 +87,45 @@ class OpenAiCompatibleProvider(
             .header("Accept", "application/json")
             .get()
             .build()
-        client.newCall(req).awaitResponse().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("فشل الاتصال بالمزود (HTTP ${response.code}).")
-            }
-            val body = response.body?.string().orEmpty()
-            val count = runCatching { JSONObject(body).optJSONArray("data")?.length() ?: 0 }
-                .getOrDefault(0)
-            if (count > 0) "متصل بنجاح — تم العثور على $count نموذج متاح."
-            else "متصل بنجاح — استجاب الخادم (HTTP ${response.code})."
-        }
+        val (code, body) = executeWithTransientRetry(req)
+        val count = runCatching { JSONObject(body).optJSONArray("data")?.length() ?: 0 }
+            .getOrDefault(0)
+        if (count > 0) "متصل بنجاح — تم العثور على $count نموذج متاح."
+        else "متصل بنجاح — استجاب الخادم (HTTP $code)."
     }
 
     override suspend fun generate(request: ModelRequest): ModelResponse = withContext(Dispatchers.IO) {
-        val httpCall = client.newCall(buildHttpRequest(request, stream = false))
-        httpCall.awaitResponse().use { response ->
-            val responseText = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IOException("Cloud request failed (HTTP ${response.code}).")
-            val message = JSONObject(responseText)
-                .getJSONArray("choices").getJSONObject(0).getJSONObject("message")
-            val content = if (message.isNull("content")) "" else message.optString("content").orEmpty()
-            val calls = mutableListOf<ModelToolCall>()
-            val rawCalls = message.optJSONArray("tool_calls")
-            if (rawCalls != null) {
-                for (index in 0 until rawCalls.length()) {
-                    val call = rawCalls.getJSONObject(index)
-                    val function = call.getJSONObject("function")
-                    calls += ModelToolCall(
-                        id = call.optString("id"),
-                        name = function.optString("name"),
-                        argumentsJson = function.optString("arguments", "{}")
-                    )
-                }
+        val (_, responseText) = executeWithTransientRetry(buildHttpRequest(request, stream = false))
+        val message = JSONObject(responseText)
+            .getJSONArray("choices").getJSONObject(0).getJSONObject("message")
+        val content = if (message.isNull("content")) "" else message.optString("content").orEmpty()
+        val calls = mutableListOf<ModelToolCall>()
+        val rawCalls = message.optJSONArray("tool_calls")
+        if (rawCalls != null) {
+            for (index in 0 until rawCalls.length()) {
+                val call = rawCalls.getJSONObject(index)
+                val function = call.getJSONObject("function")
+                calls += ModelToolCall(
+                    id = call.optString("id"),
+                    name = function.optString("name"),
+                    argumentsJson = function.optString("arguments", "{}")
+                )
             }
-            if (content.isBlank() && calls.isEmpty()) throw IOException("Cloud provider returned an empty response.")
-            ModelResponse(content, id, calls)
         }
+        if (content.isBlank() && calls.isEmpty()) throw IOException("Cloud provider returned an empty response.")
+        ModelResponse(content, id, calls)
     }
 
     override suspend fun generateStream(request: ModelRequest, onDelta: (String) -> Unit): ModelResponse =
         withContext(Dispatchers.IO) {
             val httpCall = client.newCall(buildHttpRequest(request, stream = true))
             httpCall.awaitResponse().use { response ->
-                if (!response.isSuccessful) throw IOException("Cloud request failed (HTTP ${response.code}).")
+                if (!response.isSuccessful) {
+                    if (response.code == 429) {
+                        throw IOException("تم تجاوز حد الطلبات مؤقتًا لدى المزود (HTTP 429). حاول بعد قليل.")
+                    }
+                    throw IOException("Cloud request failed (HTTP ${response.code}).")
+                }
                 val source = response.body?.source() ?: throw IOException("Empty response body.")
                 val text = StringBuilder()
                 val calls = sortedMapOf<Int, PartialCall>()
@@ -116,7 +141,7 @@ class OpenAiCompatibleProvider(
                     val delta = choice.optJSONObject("delta") ?: continue
                     if (!delta.isNull("content")) {
                         val piece = delta.optString("content")
-                        if (piece.isNotEmpty()) {
+                        if (piece.isNotEmpty() && text.length < RetryPolicy.MAX_STREAM_TEXT_CHARS) {
                             text.append(piece)
                             onDelta(piece)
                         }
@@ -130,7 +155,11 @@ class OpenAiCompatibleProvider(
                             val fn = item.optJSONObject("function")
                             if (fn != null) {
                                 if (fn.has("name") && !fn.isNull("name")) partial.name += fn.optString("name")
-                                if (fn.has("arguments") && !fn.isNull("arguments")) partial.args.append(fn.optString("arguments"))
+                                if (fn.has("arguments") && !fn.isNull("arguments") &&
+                                    partial.args.length < RetryPolicy.MAX_TOOL_ARGS_CHARS
+                                ) {
+                                    partial.args.append(fn.optString("arguments"))
+                                }
                             }
                         }
                     }
@@ -221,11 +250,22 @@ class OpenAiCompatibleProvider(
     }
 
     companion object {
-        fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(90, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(180, TimeUnit.SECONDS)
-            .build()
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 64
+                        maxRequestsPerHost = 16
+                    }
+                )
+                .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .callTimeout(180, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultClient(): OkHttpClient = sharedClient
     }
 }

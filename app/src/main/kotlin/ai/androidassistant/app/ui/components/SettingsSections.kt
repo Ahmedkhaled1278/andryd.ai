@@ -2,6 +2,7 @@ package ai.androidassistant.app.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -39,7 +41,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +55,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import ai.androidassistant.app.R
 import ai.androidassistant.app.data.CloudSettings
@@ -286,18 +294,21 @@ fun CustomAiProviderSection(
     }
 
     Surface(
-        onClick = { expanded = !expanded },
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("toggle_custom_provider_card")
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { expanded = !expanded }
+                    .padding(vertical = 6.dp, horizontal = 4.dp)
+                    .testTag("toggle_custom_provider_card")
             ) {
                 Icon(Icons.Outlined.Cloud, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Column(modifier = Modifier.weight(1f)) {
@@ -318,7 +329,7 @@ fun CustomAiProviderSection(
                 }
                 Icon(
                     imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                    contentDescription = null
+                    contentDescription = if (expanded) "طي" else "توسيع"
                 )
             }
 
@@ -331,52 +342,60 @@ fun CustomAiProviderSection(
                         testTag = "custom_provider_enabled_switch",
                         onCheckedChange = { draftEnabled = it }
                     )
-                    OutlinedTextField(
-                        value = draftUrl,
-                        onValueChange = { draftUrl = it },
-                        label = { Text("عنوان API الأساسي (HTTPS)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("custom_provider_url")
-                    )
-                    OutlinedTextField(
-                        value = draftModel,
-                        onValueChange = { draftModel = it },
-                        label = { Text("اسم النموذج") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("custom_provider_model")
-                    )
-                    OutlinedTextField(
-                        value = draftApiKey,
-                        onValueChange = { draftApiKey = it },
-                        label = { Text("مفتاح API (مشفّر بـ Keystore)") },
-                        singleLine = true,
-                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showApiKey = !showApiKey }) {
-                                Icon(
-                                    imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (showApiKey) "إخفاء المفتاح" else "إظهار المفتاح"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("custom_provider_api_key")
-                    )
-                    OutlinedTextField(
-                        value = draftSearchKey,
-                        onValueChange = { draftSearchKey = it },
-                        label = { Text("مفتاح Brave Search (اختياري)") },
-                        singleLine = true,
-                        visualTransformation = if (showSearchKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showSearchKey = !showSearchKey }) {
-                                Icon(
-                                    imageVector = if (showSearchKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                    contentDescription = if (showSearchKey) "إخفاء المفتاح" else "إظهار المفتاح"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("custom_search_api_key")
-                    )
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = draftUrl,
+                                onValueChange = { draftUrl = it },
+                                label = { Text("عنوان API الأساسي (HTTPS)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                modifier = Modifier.fillMaxWidth().testTag("custom_provider_url")
+                            )
+                            OutlinedTextField(
+                                value = draftModel,
+                                onValueChange = { draftModel = it },
+                                label = { Text("اسم النموذج") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                modifier = Modifier.fillMaxWidth().testTag("custom_provider_model")
+                            )
+                            OutlinedTextField(
+                                value = draftApiKey,
+                                onValueChange = { draftApiKey = it },
+                                label = { Text("مفتاح API (مشفّر بـ Keystore)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showApiKey = !showApiKey }) {
+                                        Icon(
+                                            imageVector = if (showApiKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (showApiKey) "إخفاء المفتاح" else "إظهار المفتاح"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("custom_provider_api_key")
+                            )
+                            OutlinedTextField(
+                                value = draftSearchKey,
+                                onValueChange = { draftSearchKey = it },
+                                label = { Text("مفتاح Brave Search (اختياري)") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                visualTransformation = if (showSearchKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showSearchKey = !showSearchKey }) {
+                                        Icon(
+                                            imageVector = if (showSearchKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                            contentDescription = if (showSearchKey) "إخفاء المفتاح" else "إظهار المفتاح"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("custom_search_api_key")
+                            )
+                        }
+                    }
 
                     if (!connectionTest.message.isNullOrBlank()) {
                         Surface(

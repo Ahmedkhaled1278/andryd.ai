@@ -23,6 +23,7 @@ import ai.androidassistant.app.data.DeviceToolRuntime
 import ai.androidassistant.app.data.NetworkStatus
 import ai.androidassistant.app.data.OpenAiCompatibleProvider
 import ai.androidassistant.app.data.PhoneStatusSnapshot
+import ai.androidassistant.app.data.RetryPolicy
 import ai.androidassistant.app.data.SecureSettingsStore
 import ai.androidassistant.app.data.TaskEntity
 import ai.androidassistant.app.data.TaskStore
@@ -46,6 +47,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 enum class TaskStatus { QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 
@@ -109,7 +111,7 @@ class AssistantViewModel(
     private var pendingDecision: CompletableDeferred<Boolean>? = null
     private var activeTaskJob: Job? = null
     private var queueProcessorJob: Job? = null
-    private val pendingTaskImages = mutableMapOf<String, Bitmap>()
+    private val pendingTaskImages = ConcurrentHashMap<String, Bitmap>()
     private var torchCallback: CameraManager.TorchCallback? = null
     private var isPrivateMode: Boolean = false
     var onChatTurnCompleted: ((String, String) -> Unit)? = null
@@ -299,15 +301,31 @@ class AssistantViewModel(
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxEdge: Int): Bitmap? {
-        val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
         } ?: return null
-        val largest = maxOf(raw.width, raw.height)
-        if (largest <= maxEdge) return raw
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = RetryPolicy.calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxEdge)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val sampled = resolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+
+        val largest = maxOf(sampled.width, sampled.height)
+        if (largest <= maxEdge) return sampled
         val scale = maxEdge.toFloat() / largest.toFloat()
-        val w = (raw.width * scale).toInt().coerceAtLeast(1)
-        val h = (raw.height * scale).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(raw, w, h, true)
+        val w = (sampled.width * scale).toInt().coerceAtLeast(1)
+        val h = (sampled.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(sampled, w, h, true)
+        if (scaled !== sampled) {
+            sampled.recycle()
+        }
+        return scaled
     }
 
     fun send() {
@@ -455,6 +473,7 @@ class AssistantViewModel(
 
     fun cancelQueuedTask(taskId: String) {
         val target = _state.value.tasks.firstOrNull { it.id == taskId && it.status == TaskStatus.QUEUED } ?: return
+        pendingTaskImages.remove(taskId)
         val cancelled = target.copy(status = TaskStatus.CANCELLED, error = "أُلغيت من القائمة.")
         _state.update { st ->
             st.copy(tasks = st.tasks.map { if (it.id == taskId) cancelled else it })
@@ -478,6 +497,7 @@ class AssistantViewModel(
             _state.update { it.copy(error = "أوقف أو انتظر انتهاء المهام النشطة قبل مسح المحادثة.") }
             return
         }
+        pendingTaskImages.clear()
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
                 runCatching { store.clear() }
@@ -500,6 +520,7 @@ class AssistantViewModel(
             _state.update { it.copy(error = "أوقف المهام النشطة قبل مسح البيانات.") }
             return
         }
+        pendingTaskImages.clear()
         val appContext = context.applicationContext
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -509,6 +530,7 @@ class AssistantViewModel(
                     db.tasks().clearAll()
                     db.notes().clear()
                     db.agents().clearAll()
+                    db.generatedApps().clearAll()
                     Firebase.auth.currentUser?.uid?.let { uid ->
                         db.memoryCache().clearAllForUser(uid)
                     }
@@ -690,6 +712,7 @@ class AssistantViewModel(
     }
 
     override fun onCleared() {
+        pendingTaskImages.clear()
         deviceTools?.phoneController?.unregisterTorchCallback(torchCallback)
         torchCallback = null
         super.onCleared()

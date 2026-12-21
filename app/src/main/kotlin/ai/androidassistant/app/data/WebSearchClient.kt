@@ -2,6 +2,8 @@ package ai.androidassistant.app.data
 
 import ai.androidassistant.core.ai.ModelToolCall
 import ai.androidassistant.core.ai.ModelToolDefinition
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,11 +19,7 @@ data class SearchHit(val title: String, val url: String, val snippet: String, va
  */
 class WebSearchClient(
     private val keyProvider: () -> String,
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val client: OkHttpClient = defaultClient()
 ) {
     fun isConfigured(): Boolean = keyProvider().isNotBlank()
 
@@ -40,13 +38,34 @@ class WebSearchClient(
             .header("X-Subscription-Token", key)
             .build()
         client.newCall(request).execute().use { response ->
+            if (response.code == 429) {
+                throw IOException("تم تجاوز حد طلبات البحث مؤقتًا، يرجى المحاولة بعد قليل.")
+            }
             if (!response.isSuccessful) throw IOException("فشل البحث (HTTP ${response.code}).")
-            val hits = parseResults(response.body?.string().orEmpty(), maxResults)
+            val body = RetryPolicy.readBodyBounded(response.body, RetryPolicy.MAX_SEARCH_RESPONSE_BYTES)
+            val hits = parseResults(body, maxResults)
             return formatHits(q, hits)
         }
     }
 
     companion object {
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .dispatcher(
+                    Dispatcher().apply {
+                        maxRequests = 32
+                        maxRequestsPerHost = 8
+                    }
+                )
+                .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .callTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+
+        fun defaultClient(): OkHttpClient = sharedClient
+
         fun parseResults(json: String, max: Int): List<SearchHit> {
             val results = JSONObject(json).optJSONObject("web")?.optJSONArray("results") ?: return emptyList()
             return buildList {

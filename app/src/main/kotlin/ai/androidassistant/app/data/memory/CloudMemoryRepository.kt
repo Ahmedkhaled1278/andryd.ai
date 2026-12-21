@@ -145,6 +145,7 @@ class CloudMemoryRepository(
         emitAll(
             userRoot(uid).collection("memories")
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(200)
                 .snapshots()
                 .map { snap ->
                     val list = snap.toObjects(MemoryFactDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -451,6 +452,7 @@ class CloudMemoryRepository(
         emitAll(
             userRoot(uid).collection("pinned_context")
                 .orderBy("updatedAt", Query.Direction.DESCENDING)
+                .limit(50)
                 .snapshots()
                 .map { snap ->
                     val list = snap.toObjects(PinnedContextDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)

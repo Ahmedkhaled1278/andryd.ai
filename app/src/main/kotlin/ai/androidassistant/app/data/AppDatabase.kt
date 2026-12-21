@@ -326,6 +326,35 @@ interface MemoryCacheDao {
     }
 }
 
+@Entity(tableName = "generated_apps")
+data class GeneratedAppEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String,
+    val projectType: String,
+    val prompt: String,
+    val entryFile: String,
+    val filesJson: String,
+    val summary: String,
+    val createdAt: Long,
+    val updatedAt: Long
+)
+
+@Dao
+interface GeneratedAppDao {
+    @Query("SELECT * FROM generated_apps ORDER BY updatedAt DESC LIMIT 50")
+    suspend fun all(): List<GeneratedAppEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: GeneratedAppEntity)
+
+    @Query("DELETE FROM generated_apps WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM generated_apps")
+    suspend fun clearAll()
+}
+
 @Database(
     entities = [
         MessageEntity::class,
@@ -338,9 +367,10 @@ interface MemoryCacheDao {
         ChatSessionEntity::class,
         SessionMessageEntity::class,
         PinnedContextEntity::class,
-        AgentSummaryEntity::class
+        AgentSummaryEntity::class,
+        GeneratedAppEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -349,6 +379,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tasks(): TaskDao
     abstract fun agents(): AgentDao
     abstract fun memoryCache(): MemoryCacheDao
+    abstract fun generatedApps(): GeneratedAppDao
 
     companion object {
         @Volatile
@@ -500,13 +531,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS generated_apps (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        projectType TEXT NOT NULL,
+                        prompt TEXT NOT NULL,
+                        entryFile TEXT NOT NULL,
+                        filesJson TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "android_ai.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { instance = it }
         }

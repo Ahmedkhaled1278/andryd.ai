@@ -24,6 +24,8 @@ import ai.androidassistant.app.ui.AndroidAiApp
 import ai.androidassistant.app.ui.theme.AndroidAiTheme
 import ai.androidassistant.app.viewmodel.AgentViewModel
 import ai.androidassistant.app.viewmodel.AgentViewModelFactory
+import ai.androidassistant.app.viewmodel.AppBuilderViewModel
+import ai.androidassistant.app.viewmodel.AppBuilderViewModelFactory
 import ai.androidassistant.app.viewmodel.AssistantViewModel
 import ai.androidassistant.app.viewmodel.AssistantViewModelFactory
 import ai.androidassistant.app.viewmodel.MemoryViewModel
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val assistantFactory = AssistantViewModelFactory(applicationContext)
         val agentFactory = AgentViewModelFactory(applicationContext)
         val memoryFactory = MemoryViewModel.factory(applicationContext)
+        val appBuilderFactory = AppBuilderViewModelFactory(applicationContext)
         val appearancePrefs = AppearancePreferences(applicationContext)
 
         setContent {
@@ -88,11 +91,16 @@ class MainActivity : ComponentActivity() {
                             key = "memory_${user.uid}",
                             factory = memoryFactory
                         )
+                        val appBuilderVm: AppBuilderViewModel = viewModel(
+                            key = "appbuilder_${user.uid}",
+                            factory = appBuilderFactory
+                        )
 
                         AndroidAiApp(
                             viewModel = assistantVm,
                             agentViewModel = agentVm,
                             memoryViewModel = memoryVm,
+                            appBuilderViewModel = appBuilderVm,
                             appearanceSettings = appearance,
                             userEmail = user.email,
                             userDisplayName = user.displayName,

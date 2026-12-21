@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Assistant
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -34,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -145,12 +147,57 @@ fun SettingsScreen(
             onValueChange = { searchQuery = it },
             placeholder = { Text("ابحث في جميع الإعدادات…") },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "مسح البحث")
+                    }
+                }
+            },
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_search_input")
         )
+
+        val anySectionMatches = listOf(
+            "مظهر واجهة ثيم داكن فاتح الوان ديناميكية ثلاثي الابعاد عمق خط نوع الخط حجم اهتزاز اقتراحات appearance theme 3d font typography readex ibm alexandria cairo",
+            "ذكاء اصطناعي gemini openai مزود api مفتاح بحث brave تنفيذ تلقائي ادوات model cloud",
+            "صوت ماستر ميكروفون تنبيه نطق tts قراءة افتراضي مساعد الهاتف voice wake word",
+            "ذاكرة وعي سياق خصوصية استخلاص بطارية شبكة ملاحظات وكيل memory awareness privacy",
+            "بيانات نسخ احتياطي تصدير json حذف مسح سحابة امان data backup wipe export",
+            "حول اصدار معلومات تطبيق about version"
+        ).any(matches)
+
+        if (searchQuery.isNotBlank() && !anySectionMatches) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = "لا توجد إعدادات مطابقة لـ «${searchQuery.trim()}»",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedButton(onClick = { searchQuery = "" }) {
+                        Text("عرض جميع الإعدادات")
+                    }
+                }
+            }
+        }
 
         // 1. Appearance, Spatial 3D Depth & Accessibility
         if (matches("مظهر واجهة ثيم داكن فاتح الوان ديناميكية ثلاثي الابعاد عمق خط نوع الخط حجم اهتزاز اقتراحات appearance theme 3d font typography readex ibm alexandria cairo")) {

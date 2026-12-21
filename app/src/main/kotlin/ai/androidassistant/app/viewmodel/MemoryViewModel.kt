@@ -1,6 +1,7 @@
 package ai.androidassistant.app.viewmodel
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val TAG = "MemoryViewModel"
+private const val MIN_EXTRACT_INTERVAL_MS = 25_000L
 
 data class MemoryUiState(
     val profile: UserProfileDoc = UserProfileDoc(),
@@ -63,6 +65,8 @@ class MemoryViewModel(
 
     private val _state = MutableStateFlow(MemoryUiState())
     val state: StateFlow<MemoryUiState> = _state.asStateFlow()
+    private var lastExtractElapsedMs: Long = 0L
+    private var lastExtractedPromptNorm: String = ""
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -288,6 +292,13 @@ class MemoryViewModel(
         if (st.isPrivateMode) return
         if (st.hasProfileDoc && !st.profile.autoExtract) return
         if (st.isExtracting) return
+
+        val promptNorm = ArabicSearchUtils.normalize(userPrompt)
+        if (promptNorm.length < 14 || promptNorm == lastExtractedPromptNorm) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (lastExtractElapsedMs > 0L && (nowElapsed - lastExtractElapsedMs) < MIN_EXTRACT_INTERVAL_MS) return
+        lastExtractElapsedMs = nowElapsed
+        lastExtractedPromptNorm = promptNorm
 
         viewModelScope.launch {
             _state.update { it.copy(isExtracting = true) }

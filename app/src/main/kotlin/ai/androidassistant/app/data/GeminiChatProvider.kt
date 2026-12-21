@@ -18,6 +18,7 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
@@ -83,22 +84,49 @@ class GeminiChatProvider {
 
     private suspend fun <T> runWithFallback(
         onModelSelected: (String) -> Unit,
+        hasEmitted: () -> Boolean = { false },
         block: suspend (GenerativeModel) -> T
     ): T {
-        try {
-            onModelSelected(PRIMARY_MODEL)
-            return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
-        } catch (e: TimeoutCancellationException) {
-            currentCoroutineContext().ensureActive()
-            Log.w(TAG, "Primary model timed out; falling back", e)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) throw e
-            Log.w(TAG, "Primary model hit transient error; falling back", e)
+        val candidates = listOf(
+            Triple(PRIMARY_MODEL, primaryModel, PRIMARY_TIMEOUT_MS),
+            Triple(FALLBACK_MODEL, fallbackModel, FALLBACK_TIMEOUT_MS)
+        )
+        var lastError: Exception? = null
+        for ((index, candidate) in candidates.withIndex()) {
+            val (modelName, model, timeoutMs) = candidate
+            onModelSelected(modelName)
+            var attempt = 0
+            while (attempt <= 1) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    return withTimeout(timeoutMs) { block(model) }
+                } catch (e: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    lastError = e
+                    Log.w(TAG, "$modelName timed out (attempt ${attempt + 1})", e)
+                    break // Move directly to next candidate on full timeout
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isTransientAiFailure(e) || hasEmitted()) throw e
+                    lastError = e
+                    if (attempt < 1) {
+                        val backoffMs = RetryPolicy.retryDelayWithJitterMs(attempt, baseMs = 500L, maxMs = 2_000L)
+                        Log.w(TAG, "$modelName transient error; retrying in ${backoffMs}ms", e)
+                        delay(backoffMs)
+                    } else if (index < candidates.lastIndex) {
+                        val failoverMs = RetryPolicy.retryDelayWithJitterMs(0, baseMs = 400L, maxMs = 1_200L)
+                        Log.w(TAG, "$modelName exhausted retry; failing over in ${failoverMs}ms", e)
+                        delay(failoverMs)
+                    }
+                }
+                attempt++
+            }
+            if (hasEmitted()) {
+                throw lastError ?: IllegalStateException("انقطع البث من الخادم.")
+            }
         }
-        onModelSelected(FALLBACK_MODEL)
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+        throw lastError ?: IllegalStateException("تعذر الاتصال بـ Gemini مؤقتًا.")
     }
 
     /**
@@ -148,7 +176,11 @@ class GeminiChatProvider {
             prompt
         }
 
-        val text = runWithFallback(onModelSelected = { usedModel = it }) { model ->
+        var emittedAny = false
+        val text = runWithFallback(
+            onModelSelected = { usedModel = it },
+            hasEmitted = { emittedAny }
+        ) { model ->
             val buffer = StringBuilder()
             if (image != null) {
                 val inputContent = content {
@@ -157,7 +189,8 @@ class GeminiChatProvider {
                 }
                 model.generateContentStream(inputContent).collect { chunk ->
                     val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
+                    if (!delta.isNullOrEmpty() && buffer.length < RetryPolicy.MAX_STREAM_TEXT_CHARS) {
+                        emittedAny = true
                         buffer.append(delta)
                         onDelta?.invoke(delta)
                     }
@@ -166,7 +199,8 @@ class GeminiChatProvider {
                 val chat = model.startChat(history = chatHistory)
                 chat.sendMessageStream(composedPrompt).collect { chunk ->
                     val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
+                    if (!delta.isNullOrEmpty() && buffer.length < RetryPolicy.MAX_STREAM_TEXT_CHARS) {
+                        emittedAny = true
                         buffer.append(delta)
                         onDelta?.invoke(delta)
                     }

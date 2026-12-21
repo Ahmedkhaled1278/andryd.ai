@@ -497,6 +497,7 @@ fun ModernFloatingDock(
     onSelectTab: (AppTab) -> Unit,
     agentRunning: Boolean,
     memoryCount: Int = 0,
+    studioGenerating: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val spatial = LocalSpatialConfig.current
@@ -537,12 +538,12 @@ fun ModernFloatingDock(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth()
                 .then(
                     if (spatial.depthEnabled) {
@@ -561,7 +562,7 @@ fun ModernFloatingDock(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -600,14 +601,14 @@ fun ModernFloatingDock(
                                 scaleY = scale
                             }
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(22.dp))
                             .background(pillColor)
                             .then(
                                 if (selected && spatial.depthEnabled) {
                                     Modifier.border(
                                         width = 0.8.dp,
                                         color = Color.White.copy(alpha = if (spatial.isDark) 0.16f else 0.65f),
-                                        shape = RoundedCornerShape(24.dp)
+                                        shape = RoundedCornerShape(22.dp)
                                     )
                                 } else Modifier
                             )
@@ -620,7 +621,7 @@ fun ModernFloatingDock(
                                 }
                                 onSelectTab(tab)
                             }
-                            .padding(vertical = 8.dp, horizontal = 2.dp)
+                            .padding(vertical = 8.dp, horizontal = 1.dp)
                             .testTag("dock_${tab.tag}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
@@ -630,9 +631,17 @@ fun ModernFloatingDock(
                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                                 contentDescription = tab.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(21.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             if (tab == AppTab.CHAT && agentRunning) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiary)
+                                )
+                            } else if (tab == AppTab.STUDIO && studioGenerating) {
                                 Box(
                                     modifier = Modifier
                                         .size(7.dp)

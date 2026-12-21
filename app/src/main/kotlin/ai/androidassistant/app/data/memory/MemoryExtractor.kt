@@ -13,9 +13,11 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import ai.androidassistant.app.data.ChatMessageItem
+import ai.androidassistant.app.data.RetryPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -112,9 +114,19 @@ class MemoryExtractor {
         return false
     }
 
+    private fun isQuotaExhausted(e: Exception): Boolean {
+        if (e is QuotaExceededException) return true
+        if (e is ServerException) {
+            val msg = e.message.orEmpty().lowercase()
+            return "429" in msg || "quota" in msg || "resource_exhausted" in msg || "resource exhausted" in msg
+        }
+        return false
+    }
+
     private suspend fun <T> withFailover(
         primary: GenerativeModel,
         fallback: GenerativeModel,
+        skipFallbackOnQuota: Boolean = false,
         block: suspend (GenerativeModel) -> T
     ): T {
         try {
@@ -126,8 +138,10 @@ class MemoryExtractor {
             throw e
         } catch (e: Exception) {
             if (!isTransient(e)) throw e
+            if (skipFallbackOnQuota && isQuotaExhausted(e)) throw e
             Log.w(TAG, "Primary extractor hit transient error; falling back", e)
         }
+        delay(RetryPolicy.retryDelayWithJitterMs(0, baseMs = 600L, maxMs = 1_800L))
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
@@ -153,7 +167,7 @@ class MemoryExtractor {
         }
 
         return try {
-            val json = withFailover(primaryExtractModel, fallbackExtractModel) { model ->
+            val json = withFailover(primaryExtractModel, fallbackExtractModel, skipFallbackOnQuota = true) { model ->
                 val buf = StringBuilder()
                 model.generateContentStream(prompt).collect { chunk -> buf.append(chunk.text.orEmpty()) }
                 buf.toString()
